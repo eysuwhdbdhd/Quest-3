@@ -1,0 +1,83 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Create project
+        run: |
+          mkdir -p app/src/main/java/com/example/diag
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.0'
+              id 'org.jetbrains.kotlin.android' version '2.0.21'
+          }
+          android {
+              namespace 'com.example.diag'
+              compileSdk 35
+              defaultConfig { applicationId 'com.example.diag'; minSdk 29; targetSdk 34; versionCode 1; versionName '1.0' }
+              compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+              kotlinOptions { jvmTarget = '17' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="Quest Diagnostics">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/example/diag/MainActivity.kt <<'EOF'
+          package com.example.diag
+
+          import android.app.Activity
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.widget.ScrollView
+          import android.widget.TextView
+
+          class MainActivity : Activity() {
+              private fun flag(name: String) =
+                  if (Settings.Global.getInt(contentResolver, name, 0) == 1) "On" else "Off or not reported"
+
+              override fun onCreate(state: Bundle?) {
+                  super.onCreate(state)
+                  val text = TextView(this)
+                  text.textSize = 24f
+                  text.setPadding(48, 48, 48, 48)
+                  text.text = listOf(
+                      "Model: ${Build.MODEL}",
+                      "Firmware build: ${Build.DISPLAY}",
+                      "Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+                      "Security patch: ${Build.VERSION.SECURITY_PATCH}",
+                      "CPU types: ${Build.SUPPORTED_ABIS.joinToString()}",
+                      "Developer mode: ${flag(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED)}",
+                      "ADB: ${flag(Settings.Global.ADB_ENABLED)}"
+                  ).joinToString("\n\n")
+                  setContentView(ScrollView(this).apply { addView(text) })
+              }
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quest3-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
